@@ -7,7 +7,7 @@
 
 #include "keymap.h"
 
-#define RC_FW_VERSION "0.2.0"
+#define RC_FW_VERSION "0.2.1"
 
 // ---------------------------------------------------------------------------------------
 // Button map
@@ -85,6 +85,11 @@ static_assert(sizeof(kKeyMap) / sizeof(kKeyMap[0]) == BTN_COUNT,
 #define RC_LED_PIN_A 24
 #define RC_LED_PIN_B LED_BUILTIN
 #define RC_LED_ACTIVE_HIGH 1
+
+// The LED shows what the bridge is doing for this many seconds after power-up, and again
+// after every change (pairing opened, remote connected or lost, battery low, pair again),
+// then goes dark until the next change. 0 keeps it showing all the time.
+#define RC_LED_ON_SECONDS 10
 
 // Battery level (percent) at or below which the LED warns while the remote is connected.
 #define RC_LOW_BATTERY_PCT 15

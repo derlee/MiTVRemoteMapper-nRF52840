@@ -5,6 +5,9 @@
 //   off                     remote connected; a short flash on every button press
 //   double blip every 4 s   connected, remote battery low
 //   triple blip every 1.5 s remote rejected our key: pair it again
+//
+// The pattern shows for RC_LED_ON_SECONDS after power-up and after every change, then the
+// LED goes dark (button flashes too) until the next change.
 #pragma once
 
 #include <stdint.h>

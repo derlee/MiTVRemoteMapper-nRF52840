@@ -14,7 +14,7 @@ When the remote is paired with Windows directly, Windows' keyboard driver discar
 **Back (0xF1), Vol+ (0x80) and Vol− (0x81)**. The bridge pairs with the remote itself and
 re-sends every button as a standard key or media key that Windows understands.
 
-> **Status:** v0.2.0 compiles cleanly (Adafruit nRF52 core 1.7.0, zero warnings) and the
+> **Status:** v0.2.1 compiles cleanly (Adafruit nRF52 core 1.7.0, zero warnings) and the
 > button logic and button-map format pass 184 host-side unit checks. It has **not yet been run on real
 > hardware**: please do the first-run check in [Troubleshooting](#troubleshooting).
 
@@ -44,7 +44,7 @@ confirms it started. Later updates work the same way, with no RST shorting neede
 
 1. Connect the board, then **short RST to GND twice quickly**. A USB drive appears
    (`NICENANO`, `NRF52BOOT` or similar).
-2. Copy `dist/RC003Bridge-0.2.0.uf2` onto that drive. The board reboots by itself.
+2. Copy `dist/RC003Bridge-0.2.1.uf2` onto that drive. The board reboots by itself.
 
 Either way, Windows then installs "Xiaomi Remote Bridge" (keyboard + consumer control + a
 COM port). Nothing needs to be installed by hand.
@@ -54,7 +54,8 @@ COM port). Nothing needs to be installed by hand.
 
 ## 2. Pair the remote
 
-1. The LED **blinks fast**: the bridge is waiting for a remote.
+1. The LED **blinks fast**: the bridge is waiting for a remote. It goes dark after 10 s
+   (see [LED](#led)), but the bridge keeps waiting; tap RST to see it blink again.
 2. Hold **Home + Menu** on the remote for about 5 seconds. The remote shows no light or
    sound while it does this; that is normal.
 3. When the LED **stops blinking**, it's paired. Press any button and the LED flashes.
@@ -99,7 +100,7 @@ or browser key, or Sleep / Power off.
   keeps it too. **Reset to defaults** deletes it.
 * **Export / Import** save a map to a `.json` file and load it again.
 
-A board still on 0.1.0 has to be flashed with 0.2.0 once; the page tells you.
+A board still on 0.1.0 has to be flashed with 0.2.0 or later once; the page tells you.
 
 **In the firmware defaults:** edit the table in `firmware/RC003Bridge/config.h`. These are
 the factory defaults, used whenever no map has been saved:
@@ -137,6 +138,12 @@ compiles and writes `dist/RC003Bridge.uf2`. `make -C test` runs the unit tests (
 | off, flash on each press | connected |
 | double blip every 4 s | connected, remote battery ≤ 15 % |
 | triple blip every 1.5 s | the remote no longer accepts the bond, so pair it again |
+
+The LED shows its pattern for 10 s after power-up, and again for 10 s after every change
+(pairing opened, remote connected or lost, battery low). Then it goes dark, button flashes
+included, until the next change. To see the current state, tap RST. Set
+`RC_LED_ON_SECONDS` in `config.h` to change the 10 s, or to `0` to keep the LED showing all
+the time.
 
 ## Serial console (optional)
 
