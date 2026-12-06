@@ -134,7 +134,12 @@ jobs:
           cd web-flasher
           python3 -m http.server 8765 >/dev/null 2>&1 &
           sleep 1
-          node test/browser_smoke.mjs http://127.0.0.1:8765/index.html "$RUNNER_TEMP/shots" "$RUNNER_TEMP/fx"
+          set +e
+          node test/browser_smoke.mjs http://127.0.0.1:8765/index.html "$RUNNER_TEMP/shots" "$RUNNER_TEMP/fx" 2>&1 | tee smoke.log
+          st=${PIPESTATUS[0]}
+          # Failures as annotations, so they show on the run page without the logs
+          grep -E 'FAIL|Error|error' smoke.log | head -20 | sed 's/^/::error::/'
+          exit $st
       - uses: actions/upload-artifact@v4
         if: always()
         with:
