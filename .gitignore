@@ -1,0 +1,20 @@
+# Arduino / arduino-cli build output
+build/
+*.elf
+*.map
+
+# Native unit-test binaries
+test/test_keymap
+test/test_keymap_asan
+test/*.o
+
+# Web flasher test tooling
+node_modules/
+__pycache__/
+*.pyc
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
