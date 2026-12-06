@@ -8,6 +8,7 @@
 #include "config.h"
 #include "keymap_store.h"
 #include "remote_link.h"
+#include "status_led.h"
 #include "usb_out.h"
 
 namespace console {
@@ -69,11 +70,13 @@ static void cmd_status() {
   remote::print_status(Serial);
   Serial.print("USB           : ");
   Serial.println(!usbout::mounted() ? "not configured" : usbout::suspended() ? "suspended" : "ready");
+  led::print_status(Serial);
 }
 
 static void cmd_help() {
   Serial.println("Commands: help, status, pair, forget, raw on|off, keys, dfu, reboot, version,");
-  Serial.println("          map get | map try <hex> | map save | map reset");
+  Serial.println("          map get | map try <hex> | map save | map reset,");
+  Serial.println("          led high | led low | led auto  (test the LED pins)");
 }
 
 // ---------------------------------------------------------------------------------------
@@ -163,6 +166,15 @@ static void run(char* line) {
     cmd_map("");
   } else if (!strncmp(line, "map ", 4)) {
     cmd_map(line + 4);
+  } else if (!strcmp(line, "led high")) {
+    led::force(led::FORCE_HIGH);
+    Serial.println("LED pins held HIGH ('led auto' to go back).");
+  } else if (!strcmp(line, "led low")) {
+    led::force(led::FORCE_LOW);
+    Serial.println("LED pins held LOW ('led auto' to go back).");
+  } else if (!strcmp(line, "led auto") || !strcmp(line, "led")) {
+    if (!strcmp(line, "led auto")) led::force(led::FORCE_NONE);
+    led::print_status(Serial);
   } else if (!strcmp(line, "dfu")) {
     Serial.println("Rebooting into the UF2 bootloader...");
     Serial.flush();

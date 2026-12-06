@@ -59,7 +59,7 @@ firmware. Over the console port, at 115200 baud, one line each:
 
 | Page sends | Board answers |
 |---|---|
-| `version` | `@ver 0.2.1 map1` (` locked` when built with `RC_ALLOW_USB_REMAP 0`) |
+| `version` | `@ver 0.2.2 map1` (` locked` when built with `RC_ALLOW_USB_REMAP 0`) |
 | `map get` | `@map <284 hex digits> <defaults\|saved\|unsaved>` |
 | `map try <284 hex digits>` | `@ok try <source>`, or `@err [<button>: ]<reason>` |
 | `map save` / `map reset` | `@ok save` / `@ok reset`, or `@err <reason>` |
@@ -78,8 +78,8 @@ python3 build.py            # -> index.html with that firmware embedded
 
 ```
 # fixtures from a real build (DFU zip, UF2, HEX) + adafruit-nrfutil reference stream
-python3 test/make_fixtures.py ../dist/RC003Bridge-0.2.1-dfu.zip ../dist/RC003Bridge-0.2.1.uf2 ../dist/RC003Bridge-0.2.1.hex /tmp/fx
-python3 test/capture_nrfutil.py ../dist/RC003Bridge-0.2.1-dfu.zip /tmp/nrfutil_stream.bin   # pip install adafruit-nrfutil
+python3 test/make_fixtures.py ../dist/RC003Bridge-0.2.2-dfu.zip ../dist/RC003Bridge-0.2.2.uf2 ../dist/RC003Bridge-0.2.2.hex /tmp/fx
+python3 test/capture_nrfutil.py ../dist/RC003Bridge-0.2.2-dfu.zip /tmp/nrfutil_stream.bin   # pip install adafruit-nrfutil
 node test/test_dfu.mjs /tmp/fx /tmp/nrfutil_stream.bin
 
 # button-map record and key tables
@@ -92,7 +92,7 @@ python3 -m http.server 8765 &  node test/browser_smoke.mjs http://127.0.0.1:8765
 
 What the tests cover:
 * `test_dfu.mjs` (39 checks): the packet stream is **byte-identical** to what
-  `adafruit-nrfutil` sends for the same package (287 packets for 0.2.1); the generated init packet
+  `adafruit-nrfutil` sends for the same package (288 packets for 0.2.2); the generated init packet
   equals `genpkg`'s `.dat`; ZIP/UF2/HEX/BIN loading works; hostile and broken files are
   refused. A mock bootloader that follows `hci_transport.c` and `dfu_init.c` receives the
   exact image, even with lost ACKs and corrupted packets injected.

@@ -12,6 +12,8 @@
 
 #include <stdint.h>
 
+class Print;
+
 namespace led {
 
 enum Mode : uint8_t { MODE_PAIRING, MODE_WAITING, MODE_CONNECTED, MODE_BOND_LOST };
@@ -21,5 +23,10 @@ void set_mode(Mode m);
 void set_low_battery(bool low);
 void flash(uint16_t ms);  // brief feedback, e.g. on a button press
 void task();              // call every loop()
+
+// Diagnostics (console `led`): drive both LED pins to a fixed level, or back to automatic.
+enum Force : uint8_t { FORCE_NONE, FORCE_HIGH, FORCE_LOW };
+void force(Force f);
+void print_status(Print& out);  // one "LED           : ..." line for `status`
 
 }  // namespace led

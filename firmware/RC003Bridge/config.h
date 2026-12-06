@@ -7,7 +7,7 @@
 
 #include "keymap.h"
 
-#define RC_FW_VERSION "0.2.1"
+#define RC_FW_VERSION "0.2.2"
 
 // ---------------------------------------------------------------------------------------
 // Button map
