@@ -14,7 +14,7 @@ When the remote is paired with Windows directly, Windows' keyboard driver discar
 **Back (0xF1), Vol+ (0x80) and Vol− (0x81)**. The bridge pairs with the remote itself and
 re-sends every button as a standard key or media key that Windows understands.
 
-> **Status:** v0.2.2 compiles cleanly (Adafruit nRF52 core 1.7.0, zero warnings) and the
+> **Status:** v0.2.1 compiles cleanly (Adafruit nRF52 core 1.7.0, zero warnings) and the
 > button logic and button-map format pass 184 host-side unit checks. It has **not yet been run on real
 > hardware**: please do the first-run check in [Troubleshooting](#troubleshooting).
 
@@ -44,7 +44,7 @@ confirms it started. Later updates work the same way, with no RST shorting neede
 
 1. Connect the board, then **short RST to GND twice quickly**. A USB drive appears
    (`NICENANO`, `NRF52BOOT` or similar).
-2. Copy `dist/RC003Bridge-0.2.2.uf2` onto that drive. The board reboots by itself.
+2. Copy `dist/RC003Bridge-0.2.1.uf2` onto that drive. The board reboots by itself.
 
 Either way, Windows then installs "Xiaomi Remote Bridge" (keyboard + consumer control + a
 COM port). Nothing needs to be installed by hand.
@@ -159,7 +159,6 @@ Open the board's COM port at 115200 baud (Arduino Serial Monitor, PuTTY, or
 | `keys` | show the button map in use, and whether it is the default or a saved one |
 | `map get` / `map try <hex>` / `map save` / `map reset` | read, try, save or reset the button map (used by the web flasher; replies start with `@`) |
 | `version` | firmware version and button-map format, for the web flasher |
-| `led high` / `led low` / `led auto` | hold the LED pins high or low to test the LED, then back to normal; `status` shows what the LED is doing |
 | `dfu` | reboot into the UF2 bootloader for an update |
 | `reboot` | restart |
 

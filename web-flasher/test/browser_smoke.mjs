@@ -150,7 +150,7 @@ async function run(scenario, theme, width) {
   await page.addInitScript(fakeSerial, scenario);
   await page.goto(url);
   await page.waitForFunction(() => document.getElementById('fwName').textContent.startsWith('RC003 Bridge'));
-  check((await page.textContent('#fwMeta')).includes('CRC16 0xE1E3'), 'built-in firmware loaded and verified');
+  check((await page.textContent('#fwMeta')).includes('CRC16 0x1153'), 'built-in firmware loaded and verified');
   await page.screenshot({ path: `${shots}/${scenario}-${theme}-${width}-ready.png`, fullPage: true });
 
   await page.click('#flashBtn');
@@ -164,7 +164,7 @@ async function run(scenario, theme, width) {
   await page.screenshot({ path: `${shots}/${scenario}-${theme}-${width}-writing.png` });
   await page.waitForFunction(() => document.getElementById('stLabel').textContent === 'Done', null, { timeout: 60000 });
   const res = await page.evaluate(() => window.__mock.result);
-  check(res && res.state === 'activated' && res.len === 145868 && res.crc === 0xe1e3, 'bootloader received the exact image: ' + JSON.stringify(res));
+  check(res && res.state === 'activated' && res.len === 144916 && res.crc === 0x1153, 'bootloader received the exact image: ' + JSON.stringify(res));
   const events = await page.evaluate(() => window.__mock.events);
   check(events.includes('app open 1200') && events.includes('touch1200') && events.includes('boot open 115200'), 'touch then bootloader port: ' + events.join(', '));
   check((await page.textContent('#log')).includes('running the new firmware'), 'detects the firmware starting');
@@ -321,7 +321,7 @@ async function oldFirmware() {
   await page.waitForFunction(() => document.getElementById('fwName').textContent.startsWith('RC003 Bridge'));
   await page.click('#mapRead');
   await page.waitForFunction(() => /older than 0.2.0/.test(document.getElementById('mapState').textContent));
-  check((await page.textContent('#mapState')).includes('built-in firmware (0.2.2)'), 'old firmware: tells you to flash once');
+  check((await page.textContent('#mapState')).includes('built-in firmware (0.2.1)'), 'old firmware: tells you to flash once');
   check(await page.$$eval('.maprow[data-i]', (r) => r.length) === 0 && await page.isDisabled('#mapReset'), 'old firmware: no table, no actions');
   await ctx.close();
 }

@@ -13,13 +13,10 @@ static uint32_t g_flash_until = 0;
 static int g_last_level = -1;
 static uint32_t g_awake_since = 0;  // when the LED last started showing the state
 static bool g_dark = false;         // latched, so a millis() wrap cannot light it again
-static uint32_t g_wakes = 0;        // how often the pattern was shown again (diagnostics)
-static Force g_force = FORCE_NONE;
 
 static void wake() {
   g_awake_since = millis();
   g_dark = false;
-  g_wakes++;
 }
 
 static bool dark(uint32_t now) {
@@ -28,14 +25,13 @@ static bool dark(uint32_t now) {
   return g_dark;
 }
 
-static void write_raw(int lv) {
+static void write_level(bool on) {
+  const int lv = on == (RC_LED_ACTIVE_HIGH != 0) ? HIGH : LOW;
   if (lv == g_last_level) return;
   g_last_level = lv;
   digitalWrite(RC_LED_PIN_A, lv);
   digitalWrite(RC_LED_PIN_B, lv);
 }
-
-static void write_level(bool on) { write_raw(on == (RC_LED_ACTIVE_HIGH != 0) ? HIGH : LOW); }
 
 void begin() {
   pinMode(RC_LED_PIN_A, OUTPUT);
@@ -70,42 +66,8 @@ static bool blips(uint32_t now, uint32_t period_ms, uint8_t count, uint32_t on_m
   return false;
 }
 
-void force(Force f) {
-  g_force = f;
-  if (f == FORCE_NONE) wake();  // show the current pattern again
-}
-
-void print_status(Print& out) {
-  static const char* const kModes[] = {"pairing", "waiting for remote", "connected", "pair again"};
-  const uint32_t now = millis();
-  out.print("LED           : ");
-  if (g_force != FORCE_NONE) {
-    out.print(g_force == FORCE_HIGH ? "forced HIGH" : "forced LOW");
-  } else {
-    out.print(kModes[g_mode]);
-    if (g_low_batt) out.print(", low battery");
-    if (dark(now)) {
-      out.print(", dark");
-    } else if (RC_LED_ON_SECONDS) {
-      out.print(", showing ");
-      out.print(((uint32_t)RC_LED_ON_SECONDS * 1000UL - (now - g_awake_since) + 999) / 1000);
-      out.print(" s more");
-    }
-    out.print(", shown ");
-    out.print(g_wakes);
-    out.print("x since boot");
-  }
-  out.print(", pins ");
-  out.print(g_last_level == HIGH ? "HIGH" : "LOW");
-  out.println(RC_LED_ACTIVE_HIGH ? " (lit when HIGH)" : " (lit when LOW)");
-}
-
 void task() {
   const uint32_t now = millis();
-  if (g_force != FORCE_NONE) {
-    write_raw(g_force == FORCE_HIGH ? HIGH : LOW);
-    return;
-  }
   if (dark(now)) {
     g_flash_until = 0;
     write_level(false);
