@@ -1,12 +1,13 @@
 // config.h -- everything you are expected to customise lives here.
 //
-// After editing, rebuild and flash (see README.md). The key map is compiled in on purpose:
-// the bridge has no wireless or USB configuration channel that could be abused to change it.
+// After editing, rebuild and flash (see README.md). The button map below is the factory
+// default: the web flasher's "Button mapping" panel (or the `map` console commands) can
+// replace it without reflashing. That only works over USB, never over Bluetooth.
 #pragma once
 
 #include "keymap.h"
 
-#define RC_FW_VERSION "0.1.0"
+#define RC_FW_VERSION "0.2.0"
 
 // ---------------------------------------------------------------------------------------
 // Button map
@@ -24,6 +25,7 @@
 // sends `hold` instead.
 //
 // The order of the rows must match enum rc::Button in keymap.h.
+// A map saved from the web flasher takes precedence; `map reset` returns to this table.
 namespace rc {
 namespace cfg {
 
@@ -93,6 +95,11 @@ static_assert(sizeof(kKeyMap) / sizeof(kKeyMap[0]) == BTN_COUNT,
 // When the PC is asleep, a button press wakes it and that press is swallowed (so OK does
 // not also press Enter on the lock screen).
 #define RC_WAKE_ON_BUTTON 1
+
+// Allow the key map to be changed and saved over the USB serial console (`map try`,
+// `map save`, `map reset`; used by the web flasher). Never possible over Bluetooth.
+// 0: the table above is the only map, and a map saved earlier is ignored.
+#define RC_ALLOW_USB_REMAP 1
 
 // Hardware watchdog: reboot if the main loop stalls for this long.
 #define RC_WATCHDOG_SECONDS 8

@@ -6,13 +6,16 @@
 #include <string.h>
 
 #include "config.h"
+#include "keymap_store.h"
 #include "remote_link.h"
 #include "usb_out.h"
 
 namespace console {
 
-static char g_line[48];
-static uint8_t g_len = 0;
+// Long enough for "map try " + 284 hex digits.
+static char g_line[320];
+static uint16_t g_len = 0;
+static bool g_overflow = false;
 
 static void print_action(const rc::Action& a) {
   switch (a.kind) {
@@ -40,8 +43,12 @@ static void print_action(const rc::Action& a) {
 }
 
 static void cmd_keys() {
+  Serial.print("Button map (");
+  Serial.print(kmstore::source_name(kmstore::source()));
+  Serial.println("):");
+  const rc::ButtonConfig* map = kmstore::table();
   for (uint8_t b = 0; b < rc::BTN_COUNT; b++) {
-    const rc::ButtonConfig& c = rc::cfg::kKeyMap[b];
+    const rc::ButtonConfig& c = map[b];
     Serial.print("  ");
     Serial.print(rc::button_name((rc::Button)b));
     Serial.print("\t tap: ");
@@ -65,7 +72,64 @@ static void cmd_status() {
 }
 
 static void cmd_help() {
-  Serial.println("Commands: help, status, pair, forget, raw on|off, keys, dfu, reboot");
+  Serial.println("Commands: help, status, pair, forget, raw on|off, keys, dfu, reboot, version,");
+  Serial.println("          map get | map try <hex> | map save | map reset");
+}
+
+// ---------------------------------------------------------------------------------------
+// Machine-readable commands for the web flasher. Replies are one line starting with '@':
+//   version         -> @ver <firmware> map<format>[ locked]
+//   map get         -> @map <hex record> <defaults|saved|unsaved>
+//   map try <hex>   -> @ok try <source>    use this map now (RAM only, lost on reset)
+//   map save        -> @ok save            write the live map to flash
+//   map reset       -> @ok reset           delete the saved map, back to config.h
+//   any failure     -> @err [<button>: ]<reason>   (the live map is left unchanged)
+// ---------------------------------------------------------------------------------------
+static void reply_err(const char* why, rc::Button bad) {
+  Serial.print("@err ");
+  if (bad != rc::BTN_NONE) {
+    Serial.print(rc::button_name(bad));
+    Serial.print(": ");
+  }
+  Serial.println(why);
+}
+
+static void cmd_version() {
+  Serial.print("@ver " RC_FW_VERSION " map");
+  Serial.print(rc::kMapVersion);
+  Serial.println(RC_ALLOW_USB_REMAP ? "" : " locked");
+}
+
+static void cmd_map(const char* arg) {
+  if (!strcmp(arg, "get")) {
+    uint8_t rec[rc::kMapRecordSize];
+    char hex[2 * rc::kMapRecordSize + 1];
+    rc::encode_map(kmstore::table(), rec);
+    rc::hex_encode(rec, sizeof(rec), hex);
+    Serial.print("@map ");
+    Serial.print(hex);
+    Serial.print(' ');
+    Serial.println(kmstore::source_name(kmstore::source()));
+  } else if (!strncmp(arg, "try ", 4)) {
+    rc::Button bad;
+    const char* why = kmstore::try_hex(arg + 4, &bad);
+    if (why) {
+      reply_err(why, bad);
+    } else {
+      Serial.print("@ok try ");
+      Serial.println(kmstore::source_name(kmstore::source()));
+    }
+  } else if (!strcmp(arg, "save")) {
+    const char* why = kmstore::save();
+    if (why) reply_err(why, rc::BTN_NONE);
+    else Serial.println("@ok save");
+  } else if (!strcmp(arg, "reset")) {
+    const char* why = kmstore::reset();
+    if (why) reply_err(why, rc::BTN_NONE);
+    else Serial.println("@ok reset");
+  } else {
+    reply_err("usage: map get | map try <hex> | map save | map reset", rc::BTN_NONE);
+  }
 }
 
 static void run(char* line) {
@@ -93,6 +157,12 @@ static void run(char* line) {
     Serial.println("Raw HID report logging off.");
   } else if (!strcmp(line, "keys")) {
     cmd_keys();
+  } else if (!strcmp(line, "version")) {
+    cmd_version();
+  } else if (!strcmp(line, "map")) {
+    cmd_map("");
+  } else if (!strncmp(line, "map ", 4)) {
+    cmd_map(line + 4);
   } else if (!strcmp(line, "dfu")) {
     Serial.println("Rebooting into the UF2 bootloader...");
     Serial.flush();
@@ -116,10 +186,17 @@ void task() {
     if (c < 0) break;
     if (c == '\n' || c == '\r') {
       g_line[g_len] = 0;
-      run(g_line);
+      if (g_overflow) {
+        Serial.println("@err line too long");
+      } else {
+        run(g_line);
+      }
       g_len = 0;
+      g_overflow = false;
     } else if (g_len < sizeof(g_line) - 1) {
       g_line[g_len++] = (char)c;
+    } else {
+      g_overflow = true;
     }
   }
 }

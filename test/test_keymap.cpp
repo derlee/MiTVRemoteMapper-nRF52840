@@ -406,6 +406,175 @@ TEST(end_to_end_back_key) {
   CHECK(next_report(o, &r) && is_cons(r, 0));
 }
 
+// ---------------------------------------------------------------------------------------
+// Key map record (format shared with the web flasher; see web-flasher/test/test_keymap.mjs)
+// ---------------------------------------------------------------------------------------
+// encode_map(cfg::kKeyMap) as hex. The web flasher's test decodes this same string, so a
+// change here means the page and the firmware must change together.
+static const char* const kDefaultMapHex =
+    "52434b4d010d00000200e20003000200dc0501005200000000000000010051000000000000000100500000"
+    "000000000001004f00000000000000010028000000000000000200240200000000000001080700000000"
+    "000000010065000000000000000200cd000000000000000200e9000000000000000200ea000000000000"
+    "0001080b00000000000000f8af7b9a";
+
+static bool same_map(const ButtonConfig* a, const ButtonConfig* b) {
+  for (uint8_t i = 0; i < BTN_COUNT; i++) {
+    if (a[i].tap != b[i].tap || a[i].hold != b[i].hold || a[i].hold_ms != b[i].hold_ms) return false;
+  }
+  return true;
+}
+
+// Re-seal a record after editing it, so the test reaches the check it is aimed at.
+static void reseal(uint8_t* rec) {
+  const uint32_t c = crc32(rec, kMapRecordSize - 4);
+  for (int i = 0; i < 4; i++) rec[kMapRecordSize - 4 + i] = (uint8_t)(c >> (8 * i));
+}
+
+TEST(map_crc32_check_value) {
+  CHECK(crc32((const uint8_t*)"123456789", 9) == 0xCBF43926u);
+  CHECK(crc32(nullptr, 0) == 0);
+}
+
+TEST(map_default_rows_are_valid) {
+  for (uint8_t b = 0; b < BTN_COUNT; b++) CHECK(validate_button(cfg::kKeyMap[b]) == nullptr);
+}
+
+TEST(map_encode_matches_golden_and_round_trips) {
+  CHECK(kMapRecordSize == 142);
+  uint8_t rec[kMapRecordSize];
+  char hex[2 * kMapRecordSize + 1];
+  encode_map(cfg::kKeyMap, rec);
+  hex_encode(rec, sizeof(rec), hex);
+  CHECK(strcmp(hex, kDefaultMapHex) == 0);
+
+  ButtonConfig out[BTN_COUNT];
+  Button bad = BTN_POWER;
+  CHECK(decode_map(rec, sizeof(rec), out, &bad) == nullptr);
+  CHECK(bad == BTN_NONE);
+  CHECK(same_map(out, cfg::kKeyMap));
+
+  uint8_t back[kMapRecordSize];
+  CHECK(hex_decode(kDefaultMapHex, back, sizeof(back)) == sizeof(back));
+  CHECK(memcmp(back, rec, sizeof(rec)) == 0);
+}
+
+TEST(map_custom_map_round_trips) {
+  ButtonConfig m[BTN_COUNT];
+  memcpy(m, cfg::kKeyMap, sizeof(m));
+  m[BTN_BACK] = ButtonConfig{CONSUMER(hid::CC_AC_BACK), KEY(hid::KC_ESC), 600};
+  m[BTN_TV] = ButtonConfig{KEY(0x73 /* F24 */), NO_ACTION, 0};
+  m[BTN_MIC] = ButtonConfig{KEY(hid::KC_COMMA, hid::MOD_RALT), NO_ACTION, 0};
+  m[BTN_MENU] = ButtonConfig{KEY(0, hid::MOD_LCTRL | hid::MOD_LSHIFT), NO_ACTION, 0};  // modifiers only
+  m[BTN_HOME] = ButtonConfig{NO_ACTION, SYSTEM(hid::SYS_POWER_DOWN), kMaxHoldMs};      // hold only
+  m[BTN_OK] = ButtonConfig{NO_ACTION, NO_ACTION, 0};                                   // disabled
+  uint8_t rec[kMapRecordSize];
+  encode_map(m, rec);
+  ButtonConfig out[BTN_COUNT];
+  Button bad;
+  CHECK(decode_map(rec, sizeof(rec), out, &bad) == nullptr);
+  CHECK(same_map(out, m));
+}
+
+TEST(map_decode_rejects_bad_records_and_leaves_output_alone) {
+  uint8_t good[kMapRecordSize], rec[kMapRecordSize];
+  encode_map(cfg::kKeyMap, good);
+  ButtonConfig out[BTN_COUNT];
+  memset(out, 0x5A, sizeof(out));
+  ButtonConfig before[BTN_COUNT];
+  memcpy(before, out, sizeof(out));
+  Button bad;
+
+  CHECK(decode_map(good, kMapRecordSize - 1, out, &bad) != nullptr);
+  CHECK(decode_map(nullptr, kMapRecordSize, out, &bad) != nullptr);
+
+  memcpy(rec, good, sizeof(rec)); rec[0] ^= 1; reseal(rec);
+  CHECK(decode_map(rec, sizeof(rec), out, &bad) != nullptr && bad == BTN_NONE);
+  memcpy(rec, good, sizeof(rec)); rec[4] = 2; reseal(rec);
+  CHECK(decode_map(rec, sizeof(rec), out, &bad) != nullptr);
+  memcpy(rec, good, sizeof(rec)); rec[5] = BTN_COUNT + 1; reseal(rec);
+  CHECK(decode_map(rec, sizeof(rec), out, &bad) != nullptr);
+  memcpy(rec, good, sizeof(rec)); rec[6] = 1; reseal(rec);
+  CHECK(decode_map(rec, sizeof(rec), out, &bad) != nullptr);
+  memcpy(rec, good, sizeof(rec)); rec[20] ^= 0x10;  // payload changed, CRC not updated
+  CHECK(strcmp(decode_map(rec, sizeof(rec), out, &bad), "CRC mismatch") == 0);
+
+  // A bad entry names its button.
+  memcpy(rec, good, sizeof(rec));
+  rec[8 + BTN_MIC * kMapEntrySize] = 9;  // unknown action kind
+  reseal(rec);
+  CHECK(decode_map(rec, sizeof(rec), out, &bad) != nullptr && bad == BTN_MIC);
+
+  CHECK(memcmp(out, before, sizeof(out)) == 0);
+}
+
+TEST(map_validate_rules) {
+  const ButtonConfig ok = {KEY(hid::KC_A), NO_ACTION, 0};
+  CHECK(validate_button(ok) == nullptr);
+  CHECK(validate_button(ButtonConfig{KEY(0xE7), NO_ACTION, 0}) == nullptr);
+  CHECK(validate_button(ButtonConfig{KEY(0xE8), NO_ACTION, 0}) != nullptr);
+  CHECK(validate_button(ButtonConfig{Action{ActKind::Key, 0, 0x104}, NO_ACTION, 0}) != nullptr);
+  CHECK(validate_button(ButtonConfig{KEY(0), NO_ACTION, 0}) != nullptr);
+  CHECK(validate_button(ButtonConfig{KEY(0, hid::MOD_LGUI), NO_ACTION, 0}) == nullptr);
+  CHECK(validate_button(ButtonConfig{CONSUMER(0), NO_ACTION, 0}) != nullptr);
+  CHECK(validate_button(ButtonConfig{CONSUMER(0x3FF), NO_ACTION, 0}) == nullptr);
+  CHECK(validate_button(ButtonConfig{CONSUMER(0x400), NO_ACTION, 0}) != nullptr);
+  CHECK(validate_button(ButtonConfig{Action{ActKind::Consumer, 1, 0xE9}, NO_ACTION, 0}) != nullptr);
+  CHECK(validate_button(ButtonConfig{SYSTEM(0), NO_ACTION, 0}) != nullptr);
+  CHECK(validate_button(ButtonConfig{SYSTEM(3), NO_ACTION, 0}) == nullptr);
+  CHECK(validate_button(ButtonConfig{SYSTEM(4), NO_ACTION, 0}) != nullptr);
+  CHECK(validate_button(ButtonConfig{Action{ActKind::None, 0, 1}, NO_ACTION, 0}) != nullptr);
+  CHECK(validate_button(ButtonConfig{Action{(ActKind)4, 0, 1}, NO_ACTION, 0}) != nullptr);
+  // hold time
+  CHECK(validate_button(ButtonConfig{KEY(hid::KC_A), NO_ACTION, 500}) != nullptr);
+  CHECK(validate_button(ButtonConfig{KEY(hid::KC_A), KEY(hid::KC_ESC), kMinHoldMs - 1}) != nullptr);
+  CHECK(validate_button(ButtonConfig{KEY(hid::KC_A), KEY(hid::KC_ESC), kMinHoldMs}) == nullptr);
+  CHECK(validate_button(ButtonConfig{KEY(hid::KC_A), KEY(hid::KC_ESC), kMaxHoldMs}) == nullptr);
+  CHECK(validate_button(ButtonConfig{KEY(hid::KC_A), KEY(hid::KC_ESC), kMaxHoldMs + 1}) != nullptr);
+  CHECK(validate_button(ButtonConfig{KEY(hid::KC_A), KEY(0xF0), 600}) != nullptr);
+}
+
+TEST(map_hex_helpers) {
+  const uint8_t d[3] = {0x00, 0xAB, 0xFF};
+  char h[7];
+  hex_encode(d, 3, h);
+  CHECK(strcmp(h, "00abff") == 0);
+  uint8_t o[3] = {1, 1, 1};
+  CHECK(hex_decode("00ABff", o, 3) == 3 && memcmp(o, d, 3) == 0);
+  CHECK(hex_decode("00abf", o, 3) == 0);    // too short
+  CHECK(hex_decode("00abff00", o, 3) == 0); // too long
+  CHECK(hex_decode("00abfg", o, 3) == 0);   // not hex
+  CHECK(hex_decode("00 bff", o, 3) == 0);
+  CHECK(hex_decode(nullptr, o, 3) == 0);
+}
+
+TEST(map_decoded_map_drives_the_engine) {
+  // Back remapped to tap: Esc, hold 0.6 s: Alt+F4, sent through the record format.
+  ButtonConfig m[BTN_COUNT];
+  memcpy(m, cfg::kKeyMap, sizeof(m));
+  m[BTN_BACK] = ButtonConfig{KEY(hid::KC_ESC), KEY(0x3D /* F4 */, hid::MOD_LALT), 600};
+  uint8_t rec[kMapRecordSize];
+  encode_map(m, rec);
+  ButtonConfig live[BTN_COUNT];
+  Button bad;
+  CHECK(decode_map(rec, sizeof(rec), live, &bad) == nullptr);
+
+  HidOut o;
+  Engine e;
+  e.begin(live, &o);
+  HidReport r;
+  e.on_button(BTN_BACK, true, 0);
+  e.on_button(BTN_BACK, false, 100);
+  CHECK(next_report(o, &r) && is_kbd(r, 0, hid::KC_ESC));
+  e.tick(200);
+  CHECK(next_report(o, &r) && is_kbd(r, 0, 0));
+  e.on_button(BTN_BACK, true, 1000);
+  e.tick(1700);
+  CHECK(next_report(o, &r) && is_kbd(r, hid::MOD_LALT, 0x3D));
+  e.on_button(BTN_BACK, false, 1800);
+  CHECK(next_report(o, &r) && is_kbd(r, 0, 0));
+  CHECK(!next_report(o, &r));
+}
+
 int main() {
   RUN(decoder_maps_the_three_keys_windows_drops);
   RUN(decoder_all_documented_rc003_codes);
@@ -432,6 +601,14 @@ int main() {
   RUN(engine_hold_timer_survives_millis_wraparound);
   RUN(default_map_covers_every_button);
   RUN(end_to_end_back_key);
+  RUN(map_crc32_check_value);
+  RUN(map_default_rows_are_valid);
+  RUN(map_encode_matches_golden_and_round_trips);
+  RUN(map_custom_map_round_trips);
+  RUN(map_decode_rejects_bad_records_and_leaves_output_alone);
+  RUN(map_validate_rules);
+  RUN(map_hex_helpers);
+  RUN(map_decoded_map_drives_the_engine);
   printf("\n%d checks, %d failed\n", g_checks, g_failed);
   return g_failed ? 1 : 0;
 }

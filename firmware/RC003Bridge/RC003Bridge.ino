@@ -9,7 +9,8 @@
 // Board : SuperMini / "Pro Micro" nRF52840 (UF2 bootloader with SoftDevice S140 6.1.1)
 // Core  : Adafruit nRF52 Arduino core, board "Adafruit Feather nRF52840 Express"
 //
-// Customise buttons in config.h. Build/flash instructions: ../../README.md
+// Customise buttons from the web flasher's "Button mapping" panel (no reflash), or change the
+// defaults in config.h. Build/flash instructions: ../../README.md
 
 #include <Adafruit_TinyUSB.h>
 #include <Arduino.h>
@@ -17,6 +18,7 @@
 #include "config.h"
 #include "console.h"
 #include "keymap.h"
+#include "keymap_store.h"
 #include "remote_link.h"
 #include "status_led.h"
 #include "usb_out.h"
@@ -120,6 +122,13 @@ static void handle_event(const remote::Event& e) {
   }
 }
 
+// Runs right before the live key map is replaced (`map try` / `map reset`): never leave a
+// key from the old map held on the PC, and start every button from scratch.
+static void before_keymap_change() {
+  g_engine.release_all();
+  g_swallow_mask = 0;
+}
+
 static void update_led() {
   if (remote::bond_lost()) {
     led::set_mode(led::MODE_BOND_LOST);
@@ -141,8 +150,9 @@ void setup() {
   Serial.begin(115200);
   led::begin();
 
-  g_engine.begin(rc::cfg::kKeyMap, &g_hid);
-  remote::begin();
+  remote::begin();  // mounts the internal file system
+  kmstore::begin(before_keymap_change);
+  g_engine.begin(kmstore::table(), &g_hid);
   watchdog_start();
 
   Serial.println("RC003 Bridge " RC_FW_VERSION " -- type 'help' for commands");

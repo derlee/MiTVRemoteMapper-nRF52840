@@ -115,6 +115,7 @@ header p{margin:0;max-width:66ch;color:var(--soft)}
       <p class="small" id="pairHint">After flashing, the LED blinks fast.</p>
       <div class="pair" id="pairBox">
        <p>Remove the remote from Windows' Bluetooth settings, then hold <b>Home + Menu</b> on it for about 5 seconds. When the LED stops blinking, every button works.</p>
+       <p class="small">To change what a button does, use <a href="#mapTitle">Button mapping</a> below. No reflash needed.</p>
       </div>
      </div>
     </li>
@@ -189,6 +190,52 @@ header p{margin:0;max-width:66ch;color:var(--soft)}
 </section>
 
 <style>
+.mapping{padding-block:clamp(24px,3.5vw,44px) 0}
+.mapping h2{font-size:26px;margin:0 0 6px}
+.mapping>p{margin:0;max-width:78ch;color:var(--soft)}
+.mapbar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:16px 0 10px}
+.mapbar .btn.primary{font-size:16px;padding:10px 18px}
+.mapstate{min-height:1.5em;font-size:15px;margin:0 0 12px;padding:10px 14px;border-radius:10px;background:var(--mist);border:1px solid var(--line)}
+.mapstate.ok{border-color:var(--green)}.mapstate.err{border-color:var(--err);color:var(--err)}.mapstate.warn{border-color:var(--warn);color:var(--warn)}
+.maprow{display:grid;grid-template-columns:96px minmax(0,1.45fr) minmax(0,1fr);gap:8px 20px;padding:12px 10px;border-bottom:1px solid var(--line);align-items:start}
+.maprow.head{font-size:14px;color:var(--soft);padding-block:6px;border-top:1px solid var(--line)}
+.maprow.changed{box-shadow:inset 4px 0 0 var(--green);background:var(--mist)}
+.mname{font-weight:600;padding-top:8px}
+.maprow.changed .mname::after{content:" ·  changed";font-weight:400;font-size:13px;color:var(--soft);white-space:nowrap}
+.mcell,.act,.keyed{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.keyed[hidden]{display:none}
+.mlabel{display:none;font-size:13px;color:var(--soft);width:100%}
+.mapping select,.mapping input[type=number]{min-height:40px;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);max-width:100%}
+.mapping select:focus-visible,.mapping input:focus-visible{outline:3px solid var(--green);outline-offset:2px}
+.chip{min-height:36px;padding:4px 11px;font-size:14px;border-radius:99px}
+.chip[aria-pressed=true]{background:var(--green);border-color:var(--green);color:#fff}
+.chip.rec.on{border-color:var(--green);border-width:2px;animation:pulse 1s ease-in-out infinite alternate}
+@keyframes pulse{to{background:var(--mist)}}
+.msw{display:inline-flex;align-items:center;gap:6px;font-size:14px;color:var(--soft)}
+.msw input{width:6.5em}
+.msw[hidden]{display:none}
+.keyed select{width:10.5em}
+.merr{grid-column:2/-1;color:var(--err);font-size:14px}.merr:empty{display:none}
+@media(max-width:820px){.maprow{grid-template-columns:minmax(0,1fr);padding-inline:6px}.maprow.head{display:none}.mlabel{display:block}.merr{grid-column:1}.mname{padding-top:0}}
+</style>
+<section class="wrap mapping" aria-labelledby="mapTitle">
+ <h2 id="mapTitle">Button mapping</h2>
+ <p>Change what each remote button sends, with no reflashing. <b>Try on board</b> switches to the new map straight away so you can test it with the remote. <b>Save to board</b> keeps it after the board restarts or is unplugged. This needs RC003 Bridge 0.2.0 or later on the board.</p>
+ <div class="mapbar">
+  <button class="btn primary" id="mapRead">Connect and read map</button>
+  <button class="btn" id="mapTry" disabled>Try on board</button>
+  <button class="btn" id="mapSave" disabled>Save to board</button>
+  <button class="btn" id="mapUndo" disabled>Undo changes</button>
+  <button class="btn" id="mapReset" disabled>Reset to defaults</button>
+  <button class="btn" id="mapExport" disabled>Export…</button>
+  <label class="btn" id="mapImportBtn" for="mapImport" style="display:inline-flex;align-items:center">Import…</label>
+  <input id="mapImport" type="file" accept=".json,application/json" hidden>
+ </div>
+ <div class="mapstate" id="mapState" role="status">Connect a board that is running RC003 Bridge to see its buttons.</div>
+ <div id="mapTable"></div>
+</section>
+
+<style>
 .tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;padding-block:clamp(24px,3.5vw,44px)}
 @media(max-width:820px){.tools{grid-template-columns:minmax(0,1fr)}}
 .panel h2{font-size:22px;margin:0 0 6px}
@@ -246,6 +293,11 @@ footer p{margin:0;max-width:80ch}
   <p>nRF52840 boards with Adafruit's UF2 bootloader and SoftDevice <b>S140 6.1.1</b>, such as the SuperMini / “Pro Micro” (nice!nano compatible) and the Adafruit Feather nRF52840. Double-tap RST and open <code>INFO_UF2.TXT</code> on the drive that appears to check; it should say <code>SoftDevice: S140 6.1.1</code>.</p></details>
  <details><summary>Drag-and-drop instead</summary>
   <p>Click <b>Save as .uf2</b>, double-tap RST so the board appears as a USB drive (<code>NICENANO</code>, <code>NRF52BOOT</code> …), and copy the file onto it.</p></details>
+ <details><summary>How button mapping works</summary>
+  <p>Each button has a <b>press</b> action and an optional <b>hold</b> action. With no hold action, the key follows the button: it stays down while you hold it, so arrows and volume auto-repeat. With a hold action, a short press sends the press action when you let go, and holding for the set time sends the hold action instead.</p>
+  <p><b>Try on board</b> uses the map until the board restarts. <b>Save to board</b> stores it in the board's flash memory, next to the paired remote. <b>Reset to defaults</b> deletes the saved map and goes back to the one built into the firmware. <b>Export</b> and <b>Import</b> save a map to a file and load it again, for example to set up a second board.</p>
+  <p>Windows keeps some shortcuts, such as Win + D and Alt + Tab, so <b>Record</b> can't capture them. Pick them from the list, or use the Ctrl / Shift / Alt / Win buttons. Shift-click a modifier button to use the right-hand key instead (Right Alt, for example).</p>
+  <p>The map can only be changed over USB, from this page or the serial console (<code>map</code> commands), never over Bluetooth. The remote still can't send anything other than these 13 actions.</p></details>
  <details><summary>What this page does and doesn't do</summary>
   <p>It runs entirely in your browser and only opens the serial port you pick. It speaks the same serial DFU protocol as <code>adafruit-nrfutil</code>. It writes applications only: it refuses SoftDevice or bootloader images, files built for other chips, and images that don't start at <code>0x26000</code> with a valid vector table. The bootloader checks the CRC16 of the image before it runs it.</p></details>
 </section>
@@ -253,6 +305,7 @@ footer p{margin:0;max-width:80ch}
 <footer><div class="wrap"><p>RC003 Bridge flasher · firmware <span id="footVer"></span> · MIT licence. Web Serial works in Chrome and Edge on Windows, macOS, Linux and ChromeOS, from an <code>https://</code> or <code>http://localhost</code> page.</p></div></footer>
 
 <script>/*@@NRF_DFU@@*/</script>
+<script>/*@@KEYMAP@@*/</script>
 <script>/*@@FIRMWARE@@*/</script>
 <script>
 {
@@ -444,6 +497,7 @@ let busy = false;
 function setBusy(b) {
   busy = b;
   $('flashBtn').disabled = b; $('fwFile').disabled = b; $('fwSaveUf2').disabled = b; $('fwBuiltin').disabled = b;
+  mapUi();
 }
 
 function fail(e) {
@@ -595,13 +649,46 @@ function conUi(on) {
   $('conBtn').textContent = on ? 'Disconnect' : 'Connect';
   for (const b of document.querySelectorAll('.q')) b.disabled = !on;
   $('conInput').disabled = !on; $('conSend').disabled = !on;
+  mapConnectionChanged(on);
 }
+
+// Lines that start with '@' are machine-readable replies (firmware 0.2.0+, see console.cpp).
+// They answer the pending conRequest(); everything else is shown as it arrives.
+let rxLine = '', rxShown = 0, replyWaiter = null, reqChain = Promise.resolve();
+const shorten = (s) => s.replace(/\b([0-9a-f]{12})[0-9a-f]{40,}\b/gi, '$1…');
+function conFeed(text) {
+  rxLine += text;
+  for (let i; (i = rxLine.indexOf('\n')) >= 0;) {
+    const raw = rxLine.slice(0, i + 1), shown = rxShown;
+    rxLine = rxLine.slice(i + 1); rxShown = 0;
+    const line = raw.replace(/\r?\n$/, '');
+    if (line.startsWith('@')) conPrint(shorten(line) + '\n', 'dim');
+    else conPrint(raw.slice(shown));
+    if ((line.startsWith('@') || line.startsWith('Unknown command')) && replyWaiter) replyWaiter(line);
+  }
+  // Show a partial line at once (status output arrives in pieces), unless it is a reply.
+  if (rxLine && rxLine[0] !== '@' && rxLine.length > rxShown) { conPrint(rxLine.slice(rxShown)); rxShown = rxLine.length; }
+}
+// Send a command and wait for its '@' reply line (null on timeout). One at a time.
+function conRequest(cmd, ms = 3000) {
+  const run = () => new Promise((resolve, reject) => {
+    if (!con) { reject(new Error('Not connected to the board.')); return; }
+    const t = setTimeout(() => { replyWaiter = null; resolve(null); }, ms);
+    replyWaiter = (line) => { clearTimeout(t); replyWaiter = null; resolve(line); };
+    conSend(cmd);
+  });
+  const r = reqChain.then(run, run);
+  reqChain = r.catch(() => {});
+  return r;
+}
+
 async function conConnect() {
   const port = await requestPort();
   if (!port) return;
   await port.open({ baudRate: 115200 });
   const c = { port, writer: port.writable.getWriter(), reader: port.readable.getReader() };
   con = c;
+  rxLine = ''; rxShown = 0;
   conUi(true);
   conPrint('Connected to ' + portName(port.getInfo()) + '\n', 'ok');
   c.loop = (async () => {
@@ -610,12 +697,13 @@ async function conConnect() {
       for (;;) {
         const { value, done } = await c.reader.read();
         if (done) break;
-        conPrint(td.decode(value, { stream: true }));
+        conFeed(td.decode(value, { stream: true }));
       }
     } catch (e) { conPrint('\n[port closed]\n', 'dim'); }
     if (con === c) { con = null; conUi(false); }
   })();
   await conSend('status');
+  await mapProbe();
 }
 async function releaseConsole() {
   const c = con;
@@ -631,7 +719,7 @@ async function releaseConsole() {
 }
 async function conSend(cmd) {
   if (!con) return;
-  conPrint('> ' + cmd + '\n', 'dim');
+  conPrint('> ' + shorten(cmd) + '\n', 'dim');
   try { await con.writer.write(new TextEncoder().encode(cmd + '\n')); } catch (e) { conPrint('Send failed: ' + e.message + '\n', 'e'); }
 }
 $('conBtn').onclick = async () => {
@@ -660,7 +748,333 @@ if ('serial' in navigator) {
   });
 }
 
+// ---- button mapping ------------------------------------------------------------------
+// Talks to the firmware over the console port: version, map get, map try <hex>, map save,
+// map reset (firmware/RC003Bridge/console.cpp). The record format is in src/keymap.js.
+const K = window.RcKeymap;
+const km = { board: null, edit: null, source: '', fw: '', supported: false, locked: false, busy: false };
+
+function el(tag, cls, kids, data) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (kids !== undefined) e.append(...(Array.isArray(kids) ? kids : [kids]));
+  if (data) Object.assign(e.dataset, data);
+  return e;
+}
+const opt = (value, text) => Object.assign(document.createElement('option'), { value, textContent: text });
+const optgroup = (label, items) => { const g = document.createElement('optgroup'); g.label = label; g.append(...items); return g; };
+
+function setMapState(text, cls) { $('mapState').textContent = text; $('mapState').className = 'mapstate' + (cls ? ' ' + cls : ''); }
+const FRIENDLY = {
+  'key with no code and no modifier': 'Pick a key, or at least one of Ctrl / Shift / Alt / Win.',
+  'hold time out of range': 'Hold time must be between ' + K.MIN_HOLD_MS + ' and ' + K.MAX_HOLD_MS + ' ms.',
+  'bad hold time': 'Enter the hold time in whole milliseconds.',
+};
+const editValid = () => !!km.edit && km.edit.every((c) => !K.validateButton(c));
+const dirty = () => !!km.edit && !!km.board && !K.sameMap(km.edit, km.board);
+const sameRow = (a, b) => K.sameAction(a.tap, b.tap) && K.sameAction(a.hold, b.hold) && a.holdMs === b.holdMs;
+const SOURCE_TEXT = {
+  defaults: 'the default map built into the firmware',
+  saved: 'a saved map',
+  unsaved: 'a map that is being tried and is not saved (restarting the board brings back the saved map)',
+};
+
+function mapUi() {
+  const live = !!con && km.supported && !km.locked && !km.busy && !busy;
+  const valid = editValid();
+  $('mapRead').textContent = con ? 'Read from board' : 'Connect and read map';
+  $('mapRead').disabled = km.busy || busy || !('serial' in navigator);
+  $('mapTry').disabled = !live || !valid || !km.board || !dirty();
+  $('mapSave').disabled = !live || !valid || !km.board || !(dirty() || km.source === 'unsaved');
+  $('mapUndo').disabled = km.busy || !dirty();
+  $('mapReset').disabled = !live;
+  $('mapExport').disabled = !valid;
+  for (const row of document.querySelectorAll('.maprow[data-i]')) {
+    const i = +row.dataset.i, c = km.edit[i];
+    row.classList.toggle('changed', !!km.board && !sameRow(c, km.board[i]));
+    const why = K.validateButton(c);
+    const where = !why ? '' : K.validateAction(c.tap) ? 'Press: ' : 'Hold: ';
+    row.querySelector('.merr').textContent = why ? where + (FRIENDLY[why] || why) : '';
+  }
+}
+
+// One action (press or hold): a list of common actions, plus modifier chips, a key list and
+// a Record button for keyboard keys.
+function actionEditor(get, set, label) {
+  const box = el('div', 'act');
+  const pick = document.createElement('select');
+  pick.setAttribute('aria-label', label);
+  const pickExtra = opt('', ''); pickExtra.hidden = true;   // an action not in the lists
+  pick.append(opt('none', 'Nothing'), opt('key', 'Key or shortcut…'),
+    optgroup('Common shortcuts', K.SHORTCUTS.map((s, j) => opt('s' + j, s.label))),
+    optgroup('Media & browser', K.CONSUMER.map((c) => opt('c' + c.code, c.label))),
+    optgroup('Sleep & power', K.SYSTEM.map((s) => opt('y' + s.code, s.label))), pickExtra);
+
+  const keyBox = el('div', 'keyed');
+  const chips = ['Ctrl', 'Shift', 'Alt', 'Win'].map((name, j) => {
+    const L = 1 << j, R = 1 << (j + 4);
+    const b = el('button', 'btn chip', name);
+    b.type = 'button';
+    b.title = 'Click: ' + name + ' on / off · Shift-click: right-hand ' + name;
+    b.onclick = (e) => {
+      const a = get();
+      // Click toggles the usual (left) key; Shift-click toggles the right-hand one.
+      const next = e.shiftKey ? (a.mods & R ? 0 : R) : (a.mods & (L | R) ? 0 : L);
+      set({ kind: 'key', mods: (a.mods & ~(L | R)) | next, code: a.code });
+      sync();
+    };
+    b.bits = { L, R, name };
+    return b;
+  });
+  const keySel = document.createElement('select');
+  keySel.setAttribute('aria-label', label + ': key');
+  const keyExtra = opt('', ''); keyExtra.hidden = true;
+  const groups = new Map();
+  for (const k of K.KEYS) { if (!groups.has(k.group)) groups.set(k.group, []); groups.get(k.group).push(opt(String(k.usage), k.label)); }
+  keySel.append(opt('0', '(modifiers only)'), ...[...groups].map(([g, items]) => optgroup(g, items)), keyExtra);
+  keySel.onchange = () => { const a = get(); set({ kind: 'key', mods: a.mods, code: +keySel.value }); sync(); };
+
+  const rec = el('button', 'btn chip rec', 'Record');
+  rec.type = 'button';
+  rec.title = 'Click, then press the key or key combination on your keyboard';
+  // `recorded` remembers the key that ended a recording, so its keyup (Space activates a
+  // button on keyup) does not count as a click that starts recording again.
+  let held = null, recorded = null;
+  const startRec = () => { held = new Set(); recorded = null; rec.textContent = 'Press keys…'; rec.classList.add('on'); rec.focus(); };
+  const stopRec = () => { if (!held) return; held = null; rec.textContent = 'Record'; rec.classList.remove('on'); };
+  rec.onclick = () => { if (held) stopRec(); else if (!recorded) startRec(); recorded = null; };
+  rec.addEventListener('keydown', (e) => {
+    if (!held) return;
+    e.preventDefault(); e.stopPropagation();
+    if (e.repeat) return;
+    if (K.isModifierCode(e.code)) { held.add(e.code); rec.textContent = K.modNames(K.modsFromHeld(held)).join(' + ') + ' + …'; return; }
+    const a = K.actionFromKeyEvent(e, held);
+    if (!a) { rec.textContent = 'Can’t send that key'; return; }
+    set(a); sync(); stopRec();
+    recorded = e.code;
+  });
+  rec.addEventListener('keyup', (e) => {
+    if (!held) {
+      if (recorded && e.code === recorded) { e.preventDefault(); setTimeout(() => { recorded = null; }, 0); }
+      return;
+    }
+    e.preventDefault();
+    if (!K.isModifierCode(e.code)) return;
+    const mods = K.modsFromHeld(held);   // only modifiers were pressed, now released
+    if (mods) { set({ kind: 'key', mods, code: 0 }); sync(); }
+    stopRec();
+  });
+  rec.addEventListener('blur', stopRec);
+  keyBox.append(...chips, keySel, rec);
+  box.append(pick, keyBox);
+
+  pick.onchange = () => {
+    const v = pick.value, cur = get();
+    let a;
+    if (v === 'none') a = { ...K.NONE };
+    else if (v === 'key') a = cur.kind === 'key' ? cur : { kind: 'key', mods: 0, code: 0 };
+    else if (v[0] === 's') a = { ...K.SHORTCUTS[+v.slice(1)].action };
+    else if (v[0] === 'c') a = { kind: 'consumer', mods: 0, code: +v.slice(1) };
+    else a = { kind: 'system', mods: 0, code: +v.slice(1) };
+    set(a); sync();
+    if (v === 'key' && a.code === 0 && a.mods === 0) keySel.focus();
+  };
+
+  function sync() {
+    const a = get();
+    const v = a.kind === 'none' ? 'none' : a.kind === 'key' ? 'key' : (a.kind === 'consumer' ? 'c' : 'y') + a.code;
+    const known = [...pick.options].some((o) => o !== pickExtra && o.value === v);
+    pickExtra.hidden = known;
+    if (!known) { pickExtra.value = v; pickExtra.textContent = K.describe(a); }
+    pick.value = v;
+    pick.title = K.describe(a);
+    keyBox.hidden = a.kind !== 'key';
+    if (a.kind !== 'key') return;
+    for (const b of chips) {
+      const { L, R, name } = b.bits;
+      b.setAttribute('aria-pressed', a.mods & (L | R) ? 'true' : 'false');
+      b.textContent = a.mods & R && !(a.mods & L) ? 'Right ' + name : name;
+    }
+    const kv = String(a.code);
+    const kKnown = [...keySel.options].some((o) => o !== keyExtra && o.value === kv);
+    keyExtra.hidden = kKnown;
+    if (!kKnown) { keyExtra.value = kv; keyExtra.textContent = 'Key 0x' + a.code.toString(16).toUpperCase(); }
+    keySel.value = kv;
+  }
+  sync();
+  box.sync = sync;
+  return box;
+}
+
+function renderMap() {
+  const host = $('mapTable');
+  if (!km.edit) { host.replaceChildren(); return; }
+  const head = el('div', 'maprow head', [el('div', '', 'Button'), el('div', '', 'Press'), el('div', '', 'Hold (optional)')]);
+  const rows = K.BUTTONS.map((name, i) => {
+    const ms = document.createElement('input');
+    Object.assign(ms, { type: 'number', min: K.MIN_HOLD_MS, max: K.MAX_HOLD_MS, step: 50, inputMode: 'numeric' });
+    ms.setAttribute('aria-label', name + ': hold time in milliseconds');
+    const msWrap = el('label', 'msw', [ms, 'ms']);
+    const syncMs = () => {   // the hold time only matters (and only shows) with a hold action
+      const has = km.edit[i].hold.kind !== 'none';
+      ms.disabled = !has; msWrap.hidden = !has;
+      ms.value = has && Number.isFinite(km.edit[i].holdMs) ? km.edit[i].holdMs : '';
+    };
+    ms.oninput = () => { km.edit[i].holdMs = ms.value === '' ? NaN : Number(ms.value); mapUi(); };
+    const tap = actionEditor(() => km.edit[i].tap, (a) => { km.edit[i].tap = a; mapUi(); }, name + ': press');
+    const hold = actionEditor(() => km.edit[i].hold, (a) => {
+      const was = km.edit[i].hold.kind;
+      km.edit[i].hold = a;
+      if (a.kind === 'none') km.edit[i].holdMs = 0;
+      else if (was === 'none') km.edit[i].holdMs = K.DEFAULT_HOLD_MS;
+      syncMs(); mapUi();
+    }, name + ': hold');
+    syncMs();
+    return el('div', 'maprow', [
+      el('div', 'mname', name),
+      el('div', 'mcell', [el('span', 'mlabel', 'Press'), tap]),
+      el('div', 'mcell', [el('span', 'mlabel', 'Hold (optional)'), hold, msWrap]),
+      el('div', 'merr'),
+    ], { i: String(i) });
+  });
+  host.replaceChildren(head, ...rows);
+  mapUi();
+}
+
+function expectReply(r, prefix) {
+  if (r && r.startsWith(prefix)) return r.split(' ');
+  if (r && r.startsWith('@err ')) throw new Error('The board refused the map: ' + r.slice(5));
+  if (r && r.startsWith('Unknown command')) throw new Error('The firmware on this board does not support that command.');
+  throw new Error('No answer from the board. Check that it is running RC003 Bridge 0.2.0 or later.');
+}
+
+function boardState(extra) {
+  let s = 'Board runs RC003 Bridge ' + km.fw + ' and is using ' + (SOURCE_TEXT[km.source] || km.source) + '.';
+  if (km.locked) s += ' This firmware was built with remapping turned off (RC_ALLOW_USB_REMAP 0), so the map can be viewed but not changed.';
+  return extra ? s + ' ' + extra : s;
+}
+
+async function mapRead(keepEdits) {
+  const [, hex, source] = expectReply(await conRequest('map get'), '@map ');
+  const map = K.decode(K.fromHex(hex));
+  const keep = keepEdits && km.edit && (!km.board || dirty());
+  km.board = map; km.source = source;
+  if (!keep) km.edit = K.clone(map);
+  renderMap();
+  setMapState(boardState(keep && dirty() ? 'Your edits are kept: Try or Save to send them.' : ''), 'ok');
+}
+
+async function mapProbe() {
+  km.busy = true; mapUi();
+  try {
+    setMapState('Asking the board for its button map…');
+    const v = await conRequest('version', 2000);
+    if (!v || !v.startsWith('@ver ')) {
+      km.supported = false;
+      setMapState('This board runs firmware older than 0.2.0, which can only change buttons by reflashing. Flash the built-in firmware (' + BUNDLED.version + ') above once, then connect again.', 'warn');
+      return;
+    }
+    const [, fwv, fmt, flag] = v.split(' ');
+    km.fw = fwv;
+    if (fmt !== 'map' + K.FORMAT) {
+      km.supported = false;
+      setMapState('This board uses button-map format ' + fmt + ', which this page does not know (it knows map' + K.FORMAT + '). Use the flasher page that matches the board’s firmware.', 'warn');
+      return;
+    }
+    km.supported = true;
+    km.locked = flag === 'locked';
+    await mapRead(true);
+  } catch (e) {
+    setMapState(e.message, 'err');
+  } finally {
+    km.busy = false; mapUi();
+  }
+}
+
+function mapConnectionChanged(on) {
+  if (!on) {
+    km.supported = false;
+    if (km.edit) setMapState('Disconnected. Your edits are kept; connect again to send them.');
+  }
+  mapUi();
+}
+
+async function mapOp(fn) {
+  if (km.busy) return;
+  km.busy = true; mapUi();
+  try { await fn(); } catch (e) { setMapState(e.message, 'err'); }
+  finally { km.busy = false; mapUi(); }
+}
+
+async function sendEdit() {
+  const r = await conRequest('map try ' + K.toHex(K.encode(km.edit)));
+  km.source = expectReply(r, '@ok try')[2] || 'unsaved';
+  km.board = K.clone(km.edit);
+}
+
+$('mapRead').onclick = async () => {
+  if (!con) {
+    try { await conConnect(); } catch (e) { setMapState('Could not open the port: ' + e.message, 'err'); }
+    return;
+  }
+  mapOp(() => (km.supported ? mapRead(false) : mapProbe()));
+};
+$('mapTry').onclick = () => mapOp(async () => {
+  await sendEdit();
+  setMapState(km.source === 'unsaved'
+    ? 'Trying the new map. Press the remote’s buttons to test it. It is not saved yet: Save keeps it, and restarting the board brings back the saved map.'
+    : boardState(), 'ok');
+});
+$('mapSave').onclick = () => mapOp(async () => {
+  if (dirty()) await sendEdit();
+  expectReply(await conRequest('map save', 5000), '@ok save');
+  km.source = 'saved';
+  setMapState('Saved. The board keeps this map after restarts and unplugging.', 'ok');
+});
+$('mapUndo').onclick = () => {
+  km.edit = K.clone(km.board);
+  renderMap();
+  setMapState(boardState(), 'ok');
+};
+$('mapReset').onclick = () => {
+  const b = $('mapReset');
+  if (!b.dataset.armed) {
+    b.dataset.armed = '1'; b.textContent = 'Really reset?';
+    setTimeout(() => { delete b.dataset.armed; b.textContent = 'Reset to defaults'; }, 3000);
+    return;
+  }
+  delete b.dataset.armed; b.textContent = 'Reset to defaults';
+  mapOp(async () => {
+    expectReply(await conRequest('map reset', 5000), '@ok reset');
+    await mapRead(false);
+    setMapState('Back to the default map built into the firmware. The saved map was deleted.', 'ok');
+  });
+};
+$('mapExport').onclick = () => {
+  try {
+    const blob = new Blob([JSON.stringify(K.toJSON(km.edit), null, 2) + '\n'], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'rc003-buttons.json';
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  } catch (e) { setMapState(e.message, 'err'); }
+};
+$('mapImport').onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    km.edit = K.fromJSON(JSON.parse(await file.text()));
+    renderMap();
+    setMapState('Loaded ' + file.name + '. ' + (km.board ? (dirty() ? 'Try or Save to send it to the board.' : 'It is the same as the board’s map.') : 'Connect to the board to send it.'), 'ok');
+  } catch (err) {
+    setMapState('Could not import ' + file.name + ': ' + (err instanceof SyntaxError ? 'not a JSON file.' : err.message), 'err');
+  }
+};
+
 // ---- start -----------------------------------------------------------------------------
+mapUi();
 loadBuiltin().catch((e) => { $('fwErr').textContent = e.message; log(e.message, 'e'); });
 log('Ready. ' + ('serial' in navigator ? 'Web Serial available.' : 'Web Serial NOT available in this browser.'));
 }

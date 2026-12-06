@@ -57,6 +57,130 @@ Button button_from_usage(uint8_t usage) {
 }
 
 // ---------------------------------------------------------------------------------------
+// Key map record
+// ---------------------------------------------------------------------------------------
+uint32_t crc32(const uint8_t* data, size_t len) {
+  uint32_t c = 0xFFFFFFFFu;
+  for (size_t i = 0; i < len; i++) {
+    c ^= data[i];
+    for (int k = 0; k < 8; k++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+  }
+  return ~c;
+}
+
+static const char* validate_action(const Action& a) {
+  switch (a.kind) {
+    case ActKind::None:
+      return (a.mods == 0 && a.code == 0) ? nullptr : "empty action carries data";
+    case ActKind::Key:
+      if (a.code > 0xE7) return "key code out of range";
+      if (a.code == 0 && a.mods == 0) return "key with no code and no modifier";
+      return nullptr;
+    case ActKind::Consumer:
+      return (a.mods == 0 && a.code >= 1 && a.code <= 0x3FF) ? nullptr : "media key out of range";
+    case ActKind::System:
+      return (a.mods == 0 && a.code >= 1 && a.code <= 3) ? nullptr : "system action out of range";
+    default:
+      return "unknown action type";
+  }
+}
+
+const char* validate_button(const ButtonConfig& c) {
+  const char* why = validate_action(c.tap);
+  if (why) return why;
+  why = validate_action(c.hold);
+  if (why) return why;
+  if (c.hold.kind == ActKind::None) return c.hold_ms == 0 ? nullptr : "hold time without hold action";
+  if (c.hold_ms < kMinHoldMs || c.hold_ms > kMaxHoldMs) return "hold time out of range";
+  return nullptr;
+}
+
+static void put16(uint8_t* p, uint16_t v) {
+  p[0] = (uint8_t)v;
+  p[1] = (uint8_t)(v >> 8);
+}
+static void put32(uint8_t* p, uint32_t v) {
+  put16(p, (uint16_t)v);
+  put16(p + 2, (uint16_t)(v >> 16));
+}
+static uint16_t get16(const uint8_t* p) { return (uint16_t)(p[0] | (p[1] << 8)); }
+static uint32_t get32(const uint8_t* p) { return get16(p) | ((uint32_t)get16(p + 2) << 16); }
+
+static void put_action(uint8_t* p, const Action& a) {
+  p[0] = (uint8_t)a.kind;
+  p[1] = a.mods;
+  put16(p + 2, a.code);
+}
+static Action get_action(const uint8_t* p) { return Action{(ActKind)p[0], p[1], get16(p + 2)}; }
+
+void encode_map(const ButtonConfig* map, uint8_t out[kMapRecordSize]) {
+  memset(out, 0, kMapRecordSize);
+  put32(out, kMapMagic);
+  out[4] = kMapVersion;
+  out[5] = BTN_COUNT;
+  for (uint8_t b = 0; b < BTN_COUNT; b++) {
+    uint8_t* e = out + 8 + b * kMapEntrySize;
+    put_action(e, map[b].tap);
+    put_action(e + 4, map[b].hold);
+    put16(e + 8, map[b].hold_ms);
+  }
+  put32(out + kMapRecordSize - 4, crc32(out, kMapRecordSize - 4));
+}
+
+const char* decode_map(const uint8_t* rec, size_t len, ButtonConfig* out, Button* bad_button) {
+  *bad_button = BTN_NONE;
+  if (rec == nullptr || len != kMapRecordSize) return "wrong length";
+  if (get32(rec) != kMapMagic) return "not a key map";
+  if (rec[4] != kMapVersion) return "unsupported format version";
+  if (rec[5] != BTN_COUNT) return "wrong button count";
+  if (get16(rec + 6) != 0) return "reserved field not zero";
+  if (get32(rec + kMapRecordSize - 4) != crc32(rec, kMapRecordSize - 4)) return "CRC mismatch";
+
+  ButtonConfig tmp[BTN_COUNT];
+  for (uint8_t b = 0; b < BTN_COUNT; b++) {
+    const uint8_t* e = rec + 8 + b * kMapEntrySize;
+    tmp[b].tap = get_action(e);
+    tmp[b].hold = get_action(e + 4);
+    tmp[b].hold_ms = get16(e + 8);
+    const char* why = validate_button(tmp[b]);
+    if (why) {
+      *bad_button = (Button)b;
+      return why;
+    }
+  }
+  memcpy(out, tmp, sizeof(tmp));
+  return nullptr;
+}
+
+void hex_encode(const uint8_t* data, size_t len, char* out) {
+  static const char kDigits[] = "0123456789abcdef";
+  for (size_t i = 0; i < len; i++) {
+    out[2 * i] = kDigits[data[i] >> 4];
+    out[2 * i + 1] = kDigits[data[i] & 15];
+  }
+  out[2 * len] = 0;
+}
+
+static int hex_digit(char c) {
+  if (c >= '0' && c <= '9') return c - '0';
+  if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+  if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+  return -1;
+}
+
+size_t hex_decode(const char* hex, uint8_t* out, size_t max) {
+  if (hex == nullptr) return 0;
+  const size_t n = strlen(hex);
+  if (n != 2 * max) return 0;
+  for (size_t i = 0; i < max; i++) {
+    const int hi = hex_digit(hex[2 * i]), lo = hex_digit(hex[2 * i + 1]);
+    if (hi < 0 || lo < 0) return 0;
+    out[i] = (uint8_t)((hi << 4) | lo);
+  }
+  return max;
+}
+
+// ---------------------------------------------------------------------------------------
 // ReportDecoder
 // ---------------------------------------------------------------------------------------
 static bool contains(const uint8_t* set, uint8_t n, uint8_t v) {

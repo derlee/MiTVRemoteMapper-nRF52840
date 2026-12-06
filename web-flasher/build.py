@@ -1,5 +1,5 @@
-"""Build web-flasher/index.html: one self-contained page with the DFU engine and the
-firmware inlined.
+"""Build web-flasher/index.html: one self-contained page with the DFU engine, the button-map
+codec and the firmware inlined.
 
 usage: python3 build.py [path/to/RC003Bridge-x.y.z-dfu.zip]
        (default: the newest ../dist/RC003Bridge-*-dfu.zip)
@@ -47,13 +47,16 @@ firmware = {
 
 page = open(os.path.join(HERE, "src", "page.html"), encoding="utf-8").read()
 core = open(os.path.join(HERE, "src", "nrf-dfu.js"), encoding="utf-8").read()
-for marker in ("/*@@NRF_DFU@@*/", "/*@@FIRMWARE@@*/"):
+keymap = open(os.path.join(HERE, "src", "keymap.js"), encoding="utf-8").read()
+for marker in ("/*@@NRF_DFU@@*/", "/*@@KEYMAP@@*/", "/*@@FIRMWARE@@*/"):
     if page.count(marker) != 1:
         sys.exit("template marker missing or duplicated: " + marker)
-if "</script" in core.lower():
-    sys.exit("nrf-dfu.js must not contain </script>")
+for name, src in (("nrf-dfu.js", core), ("keymap.js", keymap)):
+    if "</script" in src.lower():
+        sys.exit(name + " must not contain </script>")
 
 page = page.replace("/*@@NRF_DFU@@*/", core)
+page = page.replace("/*@@KEYMAP@@*/", keymap)
 page = page.replace("/*@@FIRMWARE@@*/", "const BUNDLED = " + json.dumps(firmware) + ";")
 
 out = os.path.join(HERE, "index.html")

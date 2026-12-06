@@ -14,8 +14,8 @@ When the remote is paired with Windows directly, Windows' keyboard driver discar
 **Back (0xF1), Vol+ (0x80) and Vol− (0x81)**. The bridge pairs with the remote itself and
 re-sends every button as a standard key or media key that Windows understands.
 
-> **Status:** v0.1.0 compiles cleanly (Adafruit nRF52 core 1.7.0, zero warnings) and the
-> button logic passes 117 host-side unit checks. It has **not yet been run on real
+> **Status:** v0.2.0 compiles cleanly (Adafruit nRF52 core 1.7.0, zero warnings) and the
+> button logic and button-map format pass 184 host-side unit checks. It has **not yet been run on real
 > hardware**: please do the first-run check in [Troubleshooting](#troubleshooting).
 
 ---
@@ -44,7 +44,7 @@ confirms it started. Later updates work the same way, with no RST shorting neede
 
 1. Connect the board, then **short RST to GND twice quickly**. A USB drive appears
    (`NICENANO`, `NRF52BOOT` or similar).
-2. Copy `dist/RC003Bridge-0.1.0.uf2` onto that drive. The board reboots by itself.
+2. Copy `dist/RC003Bridge-0.2.0.uf2` onto that drive. The board reboots by itself.
 
 Either way, Windows then installs "Xiaomi Remote Bridge" (keyboard + consumer control + a
 COM port). Nothing needs to be installed by hand.
@@ -86,7 +86,23 @@ asleep, any button wakes it. That button press is consumed, so OK doesn't also p
 
 ## 4. Change the buttons
 
-Edit the table in `firmware/RC003Bridge/config.h`:
+**From the browser, with no reflashing (firmware 0.2.0 or later):** open the web flasher,
+click **Connect and read map** under *Button mapping*, and pick the board. Each button gets
+a press action and an optional hold action: a key or shortcut (pick one from the list, set
+it with the Ctrl / Shift / Alt / Win buttons, or click **Record** and press it), a media
+or browser key, or Sleep / Power off.
+
+* **Try on board** switches to the new map at once, so you can test it with the remote.
+  It is gone after a restart.
+* **Save to board** stores it in the board's flash, next to the paired remote. It survives
+  restarts and unplugging, and it sits outside the firmware area, so a firmware update
+  keeps it too. **Reset to defaults** deletes it.
+* **Export / Import** save a map to a `.json` file and load it again.
+
+A board still on 0.1.0 has to be flashed with 0.2.0 once; the page tells you.
+
+**In the firmware defaults:** edit the table in `firmware/RC003Bridge/config.h`. These are
+the factory defaults, used whenever no map has been saved:
 
 ```cpp
 /* Back */ {CONSUMER(CC_AC_BACK), KEY(KC_ESC), 600},   // tap: Back, hold 0.6 s: Esc
@@ -98,9 +114,10 @@ Edit the table in `firmware/RC003Bridge/config.h`:
   `SYSTEM(SYS_SLEEP)` sleeps the PC; `NO_ACTION` does nothing.
 * With no hold action, the key follows the button (held = held, so auto-repeat works).
 * With a hold action, a short press sends the tap action on release and a long press sends
-  the hold action.
+  the hold action (100 to 10000 ms).
 
-Then rebuild and flash.
+Then rebuild and flash. A map saved from the browser still takes precedence until you
+reset it.
 
 **Arduino IDE:** add
 `https://adafruit.github.io/arduino-board-index/package_adafruit_index.json` under
@@ -132,7 +149,9 @@ Open the board's COM port at 115200 baud (Arduino Serial Monitor, PuTTY, or
 | `pair` | open pairing for 60 s |
 | `forget` | delete the paired remote |
 | `raw on` / `raw off` | print every raw HID report from the remote |
-| `keys` | show the compiled-in button map |
+| `keys` | show the button map in use, and whether it is the default or a saved one |
+| `map get` / `map try <hex>` / `map save` / `map reset` | read, try, save or reset the button map (used by the web flasher; replies start with `@`) |
+| `version` | firmware version and button-map format, for the web flasher |
 | `dfu` | reboot into the UF2 bootloader for an update |
 | `reboot` | restart |
 
@@ -144,7 +163,7 @@ Open the board's COM port at 115200 baud (Arduino Serial Monitor, PuTTY, or
   the first remote is paired, for 60 s after a reset or replug, or after `pair`. Outside it,
   any device without the stored bond is disconnected immediately. Remotes weaker than
   −80 dBm are ignored while pairing.
-* **No raw key pass-through.** Remote codes are translated through the fixed table, so even
+* **No raw key pass-through.** Remote codes are translated through the 13-entry button map, so even
   a device that managed to pair could only trigger those 13 configured actions, never type
   arbitrary text.
 * **Residual risks:** the remote has no screen or keypad, so pairing is Bluetooth "Just
@@ -152,8 +171,12 @@ Open the board's COM port at 115200 baud (Arduino Serial Monitor, PuTTY, or
   60 s pairing window. Anyone with physical access can reflash the board, as with any
   development board. The USB identity uses Adafruit's Feather VID/PID (fine for personal
   use; change it in the board settings if you distribute devices).
-* The key map is compiled in on purpose, so there is no wireless or USB configuration
-  channel that could be abused.
+* **The button map can only be changed over USB** (`map` commands on the serial console,
+  which the web flasher uses), never over Bluetooth. Anyone who can send those commands can
+  already reflash the board, so this adds no new way in. The board checks every map before
+  using it (valid key, media and system codes only; hold times 100 to 10000 ms; CRC-32).
+  To fix the map at build time, set `RC_ALLOW_USB_REMAP` to `0` in `config.h`: the
+  commands are then refused and a map saved earlier is ignored.
 
 ## Troubleshooting
 

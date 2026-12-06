@@ -45,7 +45,7 @@ await test('HCI packet stream is byte-identical to adafruit-nrfutil', async () =
   await s.run(BIN, DAT);
   const ours = Uint8Array.from(sent.flatMap((p) => [...p]));
   const theirs = new Uint8Array(readFileSync(streamPath));
-  check(sent.length === 271, 'packet count ' + sent.length);
+  check(sent.length === Math.ceil(BIN.length / D.DFU_PACKET_MAX_SIZE) + 3, 'packet count ' + sent.length + ' (start, init, data..., stop)');
   check(ours.length === theirs.length, 'stream length ' + ours.length + ' vs ' + theirs.length);
   check(eq(ours, theirs), 'every byte identical');
 });
@@ -211,7 +211,9 @@ await test('SLIP decoder handles split chunks, escapes and noise', () => {
 });
 
 await test('timing matches adafruit-nrfutil', () => {
-  check(Math.abs(D.DfuSession.eraseWaitMs(BIN.length) - 34 * 89.7) < 1e-6, 'erase wait');
+  // adafruit-nrfutil: (int(size / 4096) + 1) pages x 89.7 ms
+  check(Math.abs(D.DfuSession.eraseWaitMs(136868) - 34 * 89.7) < 1e-6, 'erase wait (136868 bytes = 34 pages)');
+  check(Math.abs(D.DfuSession.eraseWaitMs(BIN.length) - (Math.floor(BIN.length / 4096) + 1) * 89.7) < 1e-6, 'erase wait for the fixture');
   check(D.DfuSession.eraseWaitMs(1000) === 500, 'erase wait floor 0.5 s');
 });
 

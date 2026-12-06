@@ -9,8 +9,9 @@
 //                   -->  usb_out.cpp sends them to Windows
 //
 // Security note: the bridge never forwards raw key codes from the remote. Every remote
-// button is translated through the fixed table in config.h, so even a hostile device that
-// managed to pair could only trigger those 13 configured actions, never type arbitrary text.
+// button is translated through the 13-entry key map (defaults in config.h, optionally
+// replaced over the USB serial console), so even a hostile device that managed to pair
+// could only trigger those 13 configured actions, never type arbitrary text.
 #pragma once
 
 #include <stddef.h>
@@ -101,6 +102,44 @@ struct ButtonConfig {
   Action hold;       // NO_ACTION: `tap` simply follows the button (held = held, auto-repeat works)
   uint16_t hold_ms;  // how long to hold before `hold` fires (ignored without a hold action)
 };
+
+// ---------------------------------------------------------------------------------------
+// Key map record: the format of /rc003/keymap.bin and of the `map get` / `map try`
+// console commands (sent as hex). All fields little-endian.
+//
+//   0  u32  magic "RCKM" (0x4D4B4352)
+//   4  u8   format version (1)
+//   5  u8   button count (BTN_COUNT)
+//   6  u16  reserved, 0
+//   8  BTN_COUNT x 10 bytes, in enum Button order:
+//        tap  {u8 kind, u8 mods, u16 code}, hold {u8 kind, u8 mods, u16 code}, u16 hold_ms
+//   N  u32  CRC-32 (IEEE, as zlib) of every byte before it
+// ---------------------------------------------------------------------------------------
+static const uint32_t kMapMagic = 0x4D4B4352;
+static const uint8_t kMapVersion = 1;
+static const size_t kMapEntrySize = 10;
+static const size_t kMapRecordSize = 8 + BTN_COUNT * kMapEntrySize + 4;  // 142
+static const uint16_t kMinHoldMs = 100, kMaxHoldMs = 10000;
+
+uint32_t crc32(const uint8_t* data, size_t len);
+
+// nullptr if `c` is a configuration the USB side can send, else a short reason.
+// Keys: usage 0x00..0xE7 (0 only together with modifiers); consumer: 0x001..0x3FF (the
+// range our report descriptor declares); system: 1..3; hold time 100..10000 ms when a hold
+// action is set, else 0.
+const char* validate_button(const ButtonConfig& c);
+
+void encode_map(const ButtonConfig* map, uint8_t out[kMapRecordSize]);
+
+// Checks size, magic, version, count, CRC and every entry. Writes `out` only when the whole
+// record is valid. Returns nullptr on success, else a reason; *bad_button is set to the
+// offending button (or BTN_NONE when the record as a whole is wrong).
+const char* decode_map(const uint8_t* rec, size_t len, ButtonConfig* out, Button* bad_button);
+
+// Lower-case hex without separators; `out` needs 2*len+1 bytes (NUL-terminated).
+void hex_encode(const uint8_t* data, size_t len, char* out);
+// Exactly 2*max hex digits (either case) -> bytes. Returns the byte count, or 0 on any error.
+size_t hex_decode(const char* hex, uint8_t* out, size_t max);
 
 // ---------------------------------------------------------------------------------------
 // ReportDecoder: HID input report values (as received over GATT, no report ID) -> events

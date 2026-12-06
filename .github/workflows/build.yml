@@ -1,0 +1,143 @@
+# Build the firmware and run every test suite on each push and pull request.
+# The built firmware (.hex, .uf2, DFU .zip) and the web flasher page are uploaded as
+# workflow artifacts.
+name: build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash   # -eo pipefail, so `| tee` does not hide a failed compile
+
+env:
+  FQBN: adafruit:nrf52:feather52840
+  CORE: adafruit:nrf52@1.7.0
+  CORE_INDEX: https://adafruit.github.io/arduino-board-index/package_adafruit_index.json
+
+jobs:
+  unit-tests:
+    name: Unit tests (firmware core + page codec)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Firmware core (g++)
+        run: make -C test
+      - name: Firmware core (AddressSanitizer / UBSan)
+        run: make -C test asan
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Button-map codec (keymap.js)
+        run: node web-flasher/test/test_keymap.mjs
+
+  firmware:
+    name: Firmware (arduino-cli)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install adafruit-nrfutil (used by the core's build recipe)
+        run: pip install adafruit-nrfutil
+      - uses: arduino/setup-arduino-cli@v2
+      - name: Cache the Arduino core
+        uses: actions/cache@v4
+        with:
+          path: ~/.arduino15
+          key: arduino-${{ env.CORE }}
+      - name: Install the Adafruit nRF52 core
+        run: |
+          arduino-cli core update-index --additional-urls "$CORE_INDEX"
+          arduino-cli core install "$CORE" --additional-urls "$CORE_INDEX"
+      - name: Compile
+        run: |
+          arduino-cli compile -b "$FQBN" --warnings all --build-path build firmware/RC003Bridge 2>&1 | tee compile.log
+          # No warnings from the sketch itself (the core's own are not ours to fix)
+          if grep -E 'firmware/RC003Bridge/[^:]+:[0-9]+:[0-9]+: warning' compile.log; then
+            echo "::error::the sketch compiles with warnings"; exit 1
+          fi
+      - name: Compile with USB remapping disabled
+        run: |
+          mkdir -p nomap && cp -r firmware/RC003Bridge nomap/
+          sed -i 's/^#define RC_ALLOW_USB_REMAP 1/#define RC_ALLOW_USB_REMAP 0/' nomap/RC003Bridge/config.h
+          grep -q '^#define RC_ALLOW_USB_REMAP 0' nomap/RC003Bridge/config.h
+          arduino-cli compile -b "$FQBN" --warnings all --build-path build-nomap nomap/RC003Bridge 2>&1 | tee compile-nomap.log
+          if grep -E 'RC003Bridge/[^:]+:[0-9]+:[0-9]+: warning' compile-nomap.log; then
+            echo "::error::the sketch compiles with warnings (RC_ALLOW_USB_REMAP 0)"; exit 1
+          fi
+      - name: Package .hex, .uf2 and DFU .zip
+        run: |
+          VERSION=$(sed -n 's/^#define RC_FW_VERSION "\(.*\)"/\1/p' firmware/RC003Bridge/config.h)
+          test -n "$VERSION"
+          UF2CONV="$HOME/.arduino15/packages/adafruit/hardware/nrf52/1.7.0/tools/uf2conv/uf2conv.py"
+          mkdir -p out
+          cp build/RC003Bridge.ino.hex "out/RC003Bridge-$VERSION.hex"
+          cp build/RC003Bridge.ino.zip "out/RC003Bridge-$VERSION-dfu.zip"
+          python3 "$UF2CONV" -f 0xADA52840 -c -o "out/RC003Bridge-$VERSION.uf2" build/RC003Bridge.ino.hex
+          (cd out && sha256sum RC003Bridge-* > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          python3 web-flasher/build.py "out/RC003Bridge-$VERSION-dfu.zip"
+          cp web-flasher/index.html out/index.html
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+      - name: DFU stream matches adafruit-nrfutil for the fresh build
+        run: |
+          cd web-flasher
+          python3 test/make_fixtures.py ../out/RC003Bridge-$VERSION-dfu.zip ../out/RC003Bridge-$VERSION.uf2 ../out/RC003Bridge-$VERSION.hex "$RUNNER_TEMP/fx-ci"
+          python3 test/capture_nrfutil.py ../out/RC003Bridge-$VERSION-dfu.zip "$RUNNER_TEMP/stream-ci.bin"
+          node test/test_dfu.mjs "$RUNNER_TEMP/fx-ci" "$RUNNER_TEMP/stream-ci.bin"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RC003Bridge-${{ env.VERSION }}
+          path: out/
+          if-no-files-found: error
+
+  web-flasher:
+    name: Web flasher (DFU + browser tests on the committed build)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install adafruit-nrfutil and playwright
+        run: |
+          pip install adafruit-nrfutil
+          npm i -g playwright
+          playwright install --with-deps chromium
+      - name: index.html is up to date with src/ and dist/
+        run: |
+          cd web-flasher
+          python3 build.py
+          git diff --exit-code -- index.html || { echo "::error::index.html is stale: run python3 web-flasher/build.py and commit it"; exit 1; }
+      - name: DFU tests against the committed dist/
+        run: |
+          cd web-flasher
+          VERSION=$(sed -n 's/^#define RC_FW_VERSION "\(.*\)"/\1/p' ../firmware/RC003Bridge/config.h)
+          python3 test/make_fixtures.py ../dist/RC003Bridge-$VERSION-dfu.zip ../dist/RC003Bridge-$VERSION.uf2 ../dist/RC003Bridge-$VERSION.hex "$RUNNER_TEMP/fx"
+          python3 test/capture_nrfutil.py ../dist/RC003Bridge-$VERSION-dfu.zip "$RUNNER_TEMP/stream.bin"
+          node test/test_dfu.mjs "$RUNNER_TEMP/fx" "$RUNNER_TEMP/stream.bin"
+      - name: dist/SHA256SUMS.txt matches
+        run: cd dist && sha256sum -c SHA256SUMS.txt
+      - name: Browser smoke test (Chromium, simulated board)
+        env:
+          CHROME_PATH: ''
+        run: |
+          cd web-flasher
+          python3 -m http.server 8765 >/dev/null 2>&1 &
+          sleep 1
+          node test/browser_smoke.mjs http://127.0.0.1:8765/index.html "$RUNNER_TEMP/shots" "$RUNNER_TEMP/fx"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: browser-screenshots
+          path: ${{ runner.temp }}/shots/
+          if-no-files-found: ignore

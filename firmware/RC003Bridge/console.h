@@ -5,7 +5,9 @@
 //   pair            open the pairing window for 60 s
 //   forget          delete the bonded remote (pairing stays open until a remote pairs)
 //   raw on|off      print every HID report the remote sends (for new firmware revisions)
-//   keys            show the compiled-in button map
+//   keys            show the live button map (and whether it is the default or a saved one)
+//   version         machine-readable firmware version (for the web flasher)
+//   map ...         read / try / save / reset the button map (see console.cpp)
 //   dfu             reboot into the UF2 bootloader (drag-and-drop update)
 //   reboot          restart the bridge
 #pragma once
