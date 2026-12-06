@@ -141,3 +141,37 @@ jobs:
           name: browser-screenshots
           path: ${{ runner.temp }}/shots/
           if-no-files-found: ignore
+
+  # Pushing a tag such as v0.2.0 publishes a GitHub Release, once every job above has passed.
+  # It attaches the committed dist/ files (the ones the tests and the web flasher page use),
+  # their SHA-256 sums, and the web flasher page. The notes are the annotated tag's message.
+  release:
+    name: GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [unit-tests, firmware, web-flasher]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VERSION=$(sed -n 's/^#define RC_FW_VERSION "\(.*\)"/\1/p' firmware/RC003Bridge/config.h)
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::tag $TAG does not match RC_FW_VERSION $VERSION"; exit 1
+          fi
+          (cd dist && sha256sum -c SHA256SUMS.txt)
+          # actions/checkout leaves a lightweight tag; fetch the annotated one for its message
+          git fetch --force origin "refs/tags/$TAG:refs/tags/$TAG"
+          git tag -l --format='%(contents)' "$TAG" > notes.md
+          test -s notes.md || echo "RC003 Bridge $VERSION" > notes.md
+          cp web-flasher/index.html "RC003Bridge-$VERSION-web-flasher.html"
+          gh release create "$TAG" --title "RC003 Bridge $VERSION" --notes-file notes.md --verify-tag \
+            "dist/RC003Bridge-$VERSION.uf2" \
+            "dist/RC003Bridge-$VERSION-dfu.zip" \
+            "dist/RC003Bridge-$VERSION.hex" \
+            dist/SHA256SUMS.txt \
+            "RC003Bridge-$VERSION-web-flasher.html"
